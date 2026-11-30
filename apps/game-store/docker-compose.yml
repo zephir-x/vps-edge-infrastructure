@@ -10,6 +10,8 @@
     networks:
       - pg-network
       - web-proxy
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
 
   db:
     image: postgres:16-alpine
@@ -36,6 +38,8 @@
       - gamenest_uploads:/app/public/resources
     networks:
       - pg-network
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
 
 networks:
   pg-network:

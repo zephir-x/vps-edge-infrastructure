@@ -25,6 +25,8 @@
       - DeepSeek__BaseUrl=${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
     networks:
       - cracow360_internal
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
 
   frontend-nginx:
     image: ghcr.io/zephir-x/cracow360-web:latest
@@ -39,6 +41,8 @@
     networks:
       - cracow360_internal
       - web-proxy
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
 
 networks:
   cracow360_internal:

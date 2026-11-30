@@ -48,6 +48,8 @@
       Cors__AllowedOrigins__3: "http://www.myprojecthub.com.pl"
     networks:
       - projecthub_internal
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
 
   frontend:
     image: ghcr.io/zephir-x/projecthub-web:latest
@@ -63,6 +65,8 @@
     networks:
       - projecthub_internal
       - web-proxy
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
 
 volumes:
   projecthub_pgdata:

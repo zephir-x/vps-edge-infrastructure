@@ -29,6 +29,8 @@
     networks:
       - gymcore_internal
       - web-proxy
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
 
   gymcore_frontend:
     image: ghcr.io/zephir-x/gymcore-frontend:latest
@@ -39,6 +41,8 @@
     networks:
       - gymcore_internal
       - web-proxy
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
 
 volumes:
   gymcore_postgres_data:
