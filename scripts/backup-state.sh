@@ -4,14 +4,21 @@ umask 077
 
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
+# Prevent overlapping runs if a previous backup stalls
+exec 9>/var/lock/vps-backup.lock
+if ! flock -n 9; then
+  echo "[$(date -Iseconds)] Another backup is already running. Skipping."
+  exit 0
+fi
+
 # Production host uses flat stack directories under /root/<stack>
 BASE_DIR="/root"
 R2_REMOTE="r2"
 R2_BUCKET="mikrus-backups"
 PASS_FILE="/root/.backup-pass"
 TIMESTAMP="$(date +%Y-%m-%d_%H%M)"
-WORK_DIR="$(mktemp -d /tmp/vps-backup.XXXXXX)"
-ARCHIVE_FILE="/tmp/backup-${TIMESTAMP}.tar.gz.gpg"
+WORK_DIR="$(mktemp -d /var/tmp/vps-backup.XXXXXX)"
+ARCHIVE_FILE="/var/tmp/backup-${TIMESTAMP}.tar.gz.gpg"
 
 cleanup() {
   rm -rf "$WORK_DIR" "$ARCHIVE_FILE"
@@ -56,8 +63,21 @@ tar --numeric-owner -czf - -C "$WORK_DIR" . \
 ARCHIVE_SIZE="$(du -h "$ARCHIVE_FILE" | cut -f1)"
 echo "[$(date -Iseconds)] Encrypted archive created (${ARCHIVE_SIZE}). Uploading to R2..."
 
-# 7. Upload dated snapshot (14-day lifecycle prefix) and overwrite latest pointer
-rclone copyto "$ARCHIVE_FILE" "${R2_REMOTE}:${R2_BUCKET}/daily/backup-${TIMESTAMP}.tar.gz.gpg"
-rclone copyto "$ARCHIVE_FILE" "${R2_REMOTE}:${R2_BUCKET}/latest.tar.gz.gpg"
+# 7. Multipart upload with hard timeout + instant server-side copy for latest pointer
+RCLONE_OPTS=(
+  --s3-upload-cutoff 16M
+  --s3-chunk-size 16M
+  --contimeout 30s
+  --timeout 2m
+  --retries 2
+  --low-level-retries 3
+)
+
+timeout 20m rclone copyto "${RCLONE_OPTS[@]}" \
+  "$ARCHIVE_FILE" "${R2_REMOTE}:${R2_BUCKET}/daily/backup-${TIMESTAMP}.tar.gz.gpg"
+
+timeout 5m rclone copyto --contimeout 30s --timeout 2m --retries 2 \
+  "${R2_REMOTE}:${R2_BUCKET}/daily/backup-${TIMESTAMP}.tar.gz.gpg" \
+  "${R2_REMOTE}:${R2_BUCKET}/latest.tar.gz.gpg"
 
 echo "[$(date -Iseconds)] Backup completed successfully."

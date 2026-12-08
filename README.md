@@ -326,12 +326,12 @@ Rather than relying on `git clone` plus manual database dumps during an outage, 
 
 ```mermaid
 flowchart LR
-    subgraph Host["Mikrus VPS (04:30 UTC Cron)"]
+    subgraph Host["Mikrus VPS (04:30 UTC Cron | flock)"]
         PG["3x PostgreSQL<br/>(pg_dump --clean)"]
         SQLite["Cracow360 SQLite<br/>(sqlite3 .backup)"]
         Vol["gamenest_uploads<br/>(tar --numeric-owner)"]
         Cfg["7x docker-compose.yml<br/>nginx.conf + 4x .env + scripts/"]
-        GPG["Stream Pipe:<br/>tar -czf - | gpg AES-256"]
+        GPG["Stream Pipe (/var/tmp):<br/>tar -czf - | gpg AES-256"]
     end
 
     subgraph R2["Cloudflare R2 (mikrus-backups | Private)"]
@@ -343,8 +343,8 @@ flowchart LR
     SQLite --> GPG
     Vol --> GPG
     Cfg --> GPG
-    GPG -->|"rclone v1.76+ copyto<br/>(Immediate /tmp trap cleanup)"| Daily
-    GPG -->|"rclone v1.76+ copyto"| Latest
+    GPG -->|"rclone v1.76+ (16M Multipart)<br/>timeout 20m + trap cleanup"| Daily
+    Daily -->|"Server-Side Copy<br/>(0B VPS Egress)"| Latest
 ```
 
 ![Cloudflare R2 Encrypted Backups](assets/cloudflare-r2-backups.png)
@@ -357,7 +357,8 @@ flowchart LR
 | **Kraków360 SQLite & Contracts** | `sqlite3 ".timeout 5000" ".backup ..."` + `cp -a` | Transactionally consistent SQLite backup safe under concurrent reads/writes. |
 | **GameNest Uploads** (`game-store_gamenest_uploads`) | `tar --numeric-owner` | Preserves exact `www-data` numeric UID/GID ownership across host reinstalls. |
 | **Secrets & Stack State** | 4x `.env`, 7x `docker-compose.yml`, `nginx.conf`, `scripts/` | Eliminates configuration drift between GitHub and live production. |
-| **Disk & Log Protection** | `trap cleanup EXIT` + `/etc/logrotate.d/vps-backup` | Temporary `/tmp` dumps are removed unconditionally even on error; backup logs rotate monthly (`su root root`, 3 rotations). |
+| **RAM, Disk & Log Protection** | `/var/tmp` staging + `flock` + `trap cleanup EXIT` + `logrotate` | Keeps `~210 MiB` temporary dumps on disk instead of RAM-backed `/tmp` (`tmpfs`), blocks overlapping runs, cleans up unconditionally on exit, and rotates logs monthly (`su root root`, 3 rotations). |
+| **Resilient R2 Transport** | `16M` S3 multipart + `timeout 20m` + server-side `latest` copy | Prevents `403 RequestTimeTooSkewed` on congested links, bounds stalled uploads, and updates `latest.tar.gz.gpg` inside R2 with zero duplicate egress. |
 
 > [!IMPORTANT]
 > **R2 Compatibility Note:** Ubuntu's default `apt` repository ships an outdated `rclone v1.60.1-DEV` that triggers `501 NotImplemented` errors against Cloudflare R2 during S3 object copy/finalization. Both production and `scripts/bootstrap-host.sh` install the official `.deb` package (`rclone v1.76+`) directly from `downloads.rclone.org` with `no_check_bucket = true` and no S3 ACL header.
